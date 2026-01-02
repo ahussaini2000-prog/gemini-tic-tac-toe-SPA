@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neo-Core Tic-Tac-Toe</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Inter:wght@300;400;600&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+    <!-- React & Babel Standalone -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        :root {
+            --bg: #020408;
+            --card: rgba(10, 15, 25, 0.85);
+            --neon-x: #00f2ff;
+            --neon-o: #ff0055;
+        }
+
+        body {
+            background-color: var(--bg);
+            background-image: 
+                radial-gradient(circle at 10% 10%, rgba(0, 242, 255, 0.08) 0%, transparent 35%),
+                radial-gradient(circle at 90% 90%, rgba(255, 0, 85, 0.08) 0%, transparent 35%);
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow-x: hidden;
+            min-height: 100vh;
+        }
+
+        .title-font { font-family: 'Orbitron', sans-serif; }
+        .mono-font { font-family: 'Fira Code', monospace; }
+
+        .glass {
+            background: var(--card);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.5);
+        }
+
+        .x-glow { text-shadow: 0 0 15px var(--neon-x); color: var(--neon-x); }
+        .o-glow { text-shadow: 0 0 15px var(--neon-o); color: var(--neon-o); }
+
+        .win-pulse {
+            animation: pulse 1.5s infinite ease-in-out;
+            border-color: rgba(255, 255, 255, 0.4) !important;
+            background: rgba(255, 255, 255, 0.05);
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.02); opacity: 0.8; }
+        }
+
+        .thinking:after {
+            content: '.';
+            animation: dots 1.2s steps(4, end) infinite;
+        }
+        @keyframes dots {
+            0%, 20% { content: '.'; }
+            40% { content: '..'; }
+            60% { content: '...'; }
+            80%, 100% { content: ''; }
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); border-radius: 10px; }
+    </style>
+</head>
+<body class="flex items-center justify-center p-4 sm:p-8">
+    <div id="root" class="w-full max-w-5xl"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        const WIN_COMBOS = [
+            [0, 1, 2], [3, 4, 5], [6, 7, 8],
+            [0, 3, 6], [1, 4, 7], [2, 5, 8],
+            [0, 4, 8], [2, 4, 6]
+        ];
+
+        const SFX = {
+            move: 'https://assets.mixkit.co/active_storage/sfx/2571/2571-preview.mp3',
+            win: 'https://assets.mixkit.co/active_storage/sfx/1435/1435-preview.mp3',
+            draw: 'https://assets.mixkit.co/active_storage/sfx/2019/2019-preview.mp3',
+            reboot: 'https://assets.mixkit.co/active_storage/sfx/2568/2568-preview.mp3'
+        };
+
+        const evaluate = (board) => {
+            for (let combo of WIN_COMBOS) {
+                const [a, b, c] = combo;
+                if (board[a] && board[a] === board[b] && board[a] === board[c]) {
+                    return { winner: board[a], line: combo };
+                }
+            }
+            return board.includes(null) ? null : { winner: 'Draw', line: null };
+        };
+
+        const minimax = (board, depth, isMax) => {
+            const res = evaluate(board);
+            if (res) {
+                if (res.winner === 'O') return 10 - depth;
+                if (res.winner === 'X') return depth - 10;
+                return 0;
+            }
+
+            if (isMax) {
+                let best = -Infinity;
+                for (let i = 0; i < 9; i++) {
+                    if (!board[i]) {
+                        board[i] = 'O';
+                        best = Math.max(best, minimax(board, depth + 1, false));
+                        board[i] = null;
+                    }
+                }
+                return best;
+            } else {
+                let best = Infinity;
+                for (let i = 0; i < 9; i++) {
+                    if (!board[i]) {
+                        board[i] = 'X';
+                        best = Math.min(best, minimax(board, depth + 1, true));
+                        board[i] = null;
+                    }
+                }
+                return best;
+            }
+        };
+
+        const solve = (board, diff) => {
+            const empty = board.map((v, i) => v === null ? i : null).filter(v => v !== null);
+            if (diff === 'Novice') return empty[Math.floor(Math.random() * empty.length)];
+            if (diff === 'Elite' && Math.random() > 0.6) return empty[Math.floor(Math.random() * empty.length)];
+
+            let bestVal = -Infinity;
+            let bestMove = -1;
+            for (let i = 0; i < 9; i++) {
+                if (!board[i]) {
+                    board[i] = 'O';
+                    let moveVal = minimax(board, 0, false);
+                    board[i] = null;
+                    if (moveVal > bestVal) {
+                        bestMove = i;
+                        bestVal = moveVal;
+                    }
+                }
+            }
+            return bestMove;
+        };
+
+        const App = () => {
+            const [board, setBoard] = useState(Array(9).fill(null));
+            const [xNext, setXNext] = useState(true);
+            const [diff, setDiff] = useState('Master');
+            const [score, setScore] = useState({ X: 0, O: 0, D: 0 });
+            const [busy, setBusy] = useState(false);
+            const [logs, setLogs] = useState(["[SYS] Terminal Online.", "[SYS] Kernel: Neo-Core v1.0"]);
+            
+            const state = useMemo(() => evaluate(board), [board]);
+            const audios = useRef({});
+
+            useEffect(() => {
+                Object.keys(SFX).forEach(k => audios.current[k] = new Audio(SFX[k]));
+            }, []);
+
+            const play = (k) => audios.current[k]?.play().catch(() => {});
+            const log = (m) => setLogs(p => [`[${new Date().toLocaleTimeString([], {hour12:false})}] ${m}`, ...p].slice(0, 12));
+
+            const move = (i) => {
+                if (board[i] || state || busy) return;
+                const b = [...board];
+                b[i] = 'X';
+                setBoard(b);
+                setXNext(false);
+                play('move');
+                log(`User targeted sector ${i}`);
+
+                const next = evaluate(b);
+                if (next) finalize(next);
+                else {
+                    setBusy(true);
+                    setTimeout(() => {
+                        const aiIdx = solve(b, diff);
+                        if (aiIdx !== null) {
+                            b[aiIdx] = 'O';
+                            setBoard(b);
+                            play('move');
+                            log(`AI occupied sector ${aiIdx}`);
+                            const aiFinal = evaluate(b);
+                            if (aiFinal) finalize(aiFinal);
+                        }
+                        setXNext(true);
+                        setBusy(false);
+                    }, 600);
+                }
+            };
+
+            const finalize = (res) => {
+                if (res.winner === 'X') { setScore(s => ({...s, X: s.X+1})); log("CRITICAL: Breach detected."); play('win'); }
+                else if (res.winner === 'O') { setScore(s => ({...s, O: s.O+1})); log("SUCCESS: Integrity secured."); play('win'); }
+                else { setScore(s => ({...s, D: s.D+1})); log("STALEMATE: Neutral result."); play('draw'); }
+            };
+
+            const reset = () => {
+                play('reboot');
+                setBoard(Array(9).fill(null));
+                setXNext(true);
+                setBusy(false);
+                log("SYSTEM: Buffer cleared.");
+            };
+
+            return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                    {/* Left: Stats */}
+                    <div className="lg:col-span-4 space-y-4">
+                        <div className="p-6 glass rounded-2xl">
+                            <h1 className="title-font text-2xl font-black mb-1"><span className="text-cyan-400">NEO</span> CORE</h1>
+                            <p className="text-[10px] text-slate-500 font-bold tracking-[0.3em] mb-6 uppercase">Unbeatable Matrix Engine</p>
+                            <div className="space-y-2">
+                                <div className="flex justify-between p-3 rounded-lg bg-white/5 border border-white/5">
+                                    <span className="text-cyan-400 text-xs font-black tracking-widest uppercase">Human (X)</span>
+                                    <span className="text-xl font-black">{score.X}</span>
+                                </div>
+                                <div className="flex justify-between p-3 rounded-lg bg-white/5 border border-white/5">
+                                    <span className="text-rose-500 text-xs font-black tracking-widest uppercase">Kernel (O)</span>
+                                    <span className="text-xl font-black">{score.O}</span>
+                                </div>
+                                <div className="flex justify-between p-3 rounded-lg bg-white/5 border border-white/5">
+                                    <span className="text-slate-500 text-xs font-black tracking-widest uppercase">Stalemates</span>
+                                    <span className="text-xl font-black">{score.D}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="p-6 glass rounded-2xl">
+                            <label className="text-[10px] text-slate-500 font-black tracking-widest uppercase mb-3 block">Heuristics</label>
+                            <div className="flex gap-1">
+                                {['Novice', 'Elite', 'Master'].map(l => (
+                                    <button 
+                                        key={l} onClick={() => {setDiff(l); reset();}}
+                                        className={`flex-1 py-2 text-[9px] font-black uppercase rounded border transition-all ${diff === l ? 'bg-cyan-500/20 text-cyan-400 border-cyan-400' : 'text-slate-500 border-white/5 hover:border-white/20'}`}
+                                    >{l}</button>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Center: Board */}
+                    <div className="lg:col-span-5 flex flex-col items-center">
+                        <div className="mb-4 h-6 text-center">
+                            {state ? (
+                                <div className={`text-lg font-black tracking-widest uppercase animate-bounce ${state.winner === 'X' ? 'text-cyan-400' : state.winner === 'O' ? 'text-rose-500' : 'text-slate-400'}`}>
+                                    {state.winner === 'Draw' ? 'Neutralized' : state.winner + ' Wins'}
+                                </div>
+                            ) : busy ? (
+                                <div className="text-rose-500 text-xs font-black tracking-widest uppercase thinking">Analyzing</div>
+                            ) : (
+                                <div className="text-slate-500 text-xs font-black tracking-widest uppercase">{xNext ? 'Input Required' : 'Processing'}</div>
+                            )}
+                        </div>
+                        <div className="grid grid-cols-3 gap-3 w-full aspect-square max-w-[420px]">
+                            {board.map((v, i) => (
+                                <button 
+                                    key={i} onClick={() => move(i)}
+                                    disabled={!!v || state || busy}
+                                    className={`aspect-square flex items-center justify-center text-5xl sm:text-6xl font-black rounded-xl glass transition-all duration-300 ${!v && !state && !busy ? 'hover:bg-white/5' : ''} ${state?.line?.includes(i) ? 'win-pulse' : ''}`}
+                                >
+                                    <span className={v === 'X' ? 'x-glow animate-in zoom-in duration-300' : 'o-glow animate-in zoom-in duration-300'}>{v}</span>
+                                </button>
+                            ))}
+                        </div>
+                        <button onClick={reset} className="mt-8 px-10 py-3 bg-white text-black text-[10px] font-black uppercase tracking-[0.3em] rounded-full hover:scale-105 active:scale-95 transition-all">Emergency Reboot</button>
+                    </div>
+
+                    {/* Right: Logs */}
+                    <div className="lg:col-span-3 hidden lg:block h-[500px]">
+                        <div className="p-6 glass rounded-2xl h-full flex flex-col">
+                            <h3 className="text-[10px] text-slate-500 font-black tracking-widest uppercase mb-4">Neural Activity</h3>
+                            <div className="flex-1 mono-font text-[9px] text-slate-500 overflow-y-auto space-y-2">
+                                {logs.map((l, i) => (
+                                    <div key={i} className="flex gap-2 leading-relaxed">
+                                        <span className="text-cyan-800">>></span>
+                                        <span>{l}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+</body>
+</html>
